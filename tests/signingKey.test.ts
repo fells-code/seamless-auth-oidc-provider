@@ -15,6 +15,7 @@ import {
   classifyToken,
   SigningKeyRing,
   signingKeysFrom,
+  tokenRequestGrant,
   UnsignableTokenError,
 } from '../src/signingKey.js';
 import { API_URL, createFakeApi, json, rsaKey, SERVICE_SECRET } from './fakeApi.js';
@@ -63,6 +64,15 @@ describe('classifyToken', () => {
     expect(() => classifyToken({ typ: 'JWT' }, {}, 's1')).toThrow(/unexpected typ/);
     expect(() => classifyToken({ typ: 'at+jwt' }, { sub: 'u1' }, 's1')).toThrow(/client_id/);
     expect(() => classifyToken({}, { aud: [] }, 's1')).toThrow(/audience/);
+  });
+});
+
+describe('tokenRequestGrant', () => {
+  it('names the sign-in grant outside a token request', () => {
+    expect(tokenRequestGrant(false)).toEqual({ grantType: 'authorization_code' });
+    expect(tokenRequestGrant(true)).toEqual({
+      grantType: 'urn:ietf:params:oauth:grant-type:device_code',
+    });
   });
 });
 

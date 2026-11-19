@@ -11,6 +11,7 @@ import {
   type OidcClientMetadata,
   type OidcClientResource,
   type OidcPayloadUpsertRequest,
+  OidcSignRequestSchema,
 } from '@seamless-auth/types';
 import type { z } from 'zod';
 
@@ -147,7 +148,13 @@ export function createFakeStore() {
   const revokedSessions: { sessionId: string; reason: string }[] = [];
   const events: Record<string, unknown>[] = [];
   const verified: { clientId: string; secret: string }[] = [];
-  const signed: { kind: string; clientId: string; sessionId?: string; grantType?: string }[] = [];
+  const signed: {
+    kind: string;
+    clientId: string;
+    sessionId?: string;
+    grantType?: string;
+    originGrantType?: string;
+  }[] = [];
   const bindings = new Set<string>();
 
   const key = (model: string, id: string) => `${model}/${id}`;
@@ -343,13 +350,11 @@ export function createFakeStore() {
       return json(202, { message: 'Accepted' });
     }
     if (path === '/oidc/sign' && method === 'POST') {
-      const request = body as {
-        kind: string;
-        clientId: string;
-        sessionId?: string;
-        grantType?: string;
-        signingInput: string;
-      };
+      const parsed = OidcSignRequestSchema.safeParse(body);
+      if (!parsed.success) {
+        return json(400, { error: 'invalid_request' });
+      }
+      const request = parsed.data;
       if (
         request.kind !== 'client_credentials' &&
         !hasGrant(request.sessionId ?? '', request.clientId)
@@ -386,6 +391,7 @@ export function createFakeStore() {
         clientId: request.clientId,
         sessionId: request.sessionId,
         ...(request.grantType ? { grantType: request.grantType } : {}),
+        ...(request.originGrantType ? { originGrantType: request.originGrantType } : {}),
       });
       return undefined;
     }
