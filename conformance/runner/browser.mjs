@@ -111,6 +111,14 @@ export async function signIn(session, url, account, screenshotPath) {
         }
       }
       if (path.startsWith('/interaction/')) {
+        // A passkey enrolled during this sign-in cannot step it up, so the page offers a new one.
+        const again = page.getByRole('button', { name: /^sign in again$/i });
+        if (await again.isEnabled({ timeout: 500 }).catch(() => false)) {
+          await evidence(page, screenshotPath);
+          await again.click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(500);
+          continue;
+        }
         // Both buttons disable themselves while the request is in flight.
         const stepUp = page.getByRole('button', { name: /use your passkey/i });
         if (await stepUp.isEnabled({ timeout: 500 }).catch(() => false)) {
