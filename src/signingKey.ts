@@ -6,8 +6,14 @@
 
 import { createPublicKey, type JsonWebKeyInput, type KeyObject } from 'node:crypto';
 
-import type { OidcJwksResponse, OidcPublicJwk, OidcSignKind } from '@seamless-auth/types';
-import { errors, ExternalSigningKey } from 'oidc-provider';
+import type {
+  OidcJwksResponse,
+  OidcPublicJwk,
+  OidcSignKind,
+  OidcSignRequest,
+  OidcUserGrantType,
+} from '@seamless-auth/types';
+import Provider, { errors, ExternalSigningKey } from 'oidc-provider';
 
 import type { OidcApiClient } from './apiClient.js';
 import { DEVICE_CODE_GRANT } from './deviceFlow.js';
@@ -78,6 +84,25 @@ export function classifyToken(
     return { kind: 'id_token', clientId };
   }
   throw new UnsignableTokenError(`unexpected typ ${String(typ)}`);
+}
+
+/**
+ * The grant of the token request being answered, as the client sent it. A refresh also names
+ * the sign-in it continues, so the API keeps the device-grant rules for a refreshed device
+ * approval (ADR 0001, D10) and never treats a refresh as a sign-in.
+ */
+export function tokenRequestGrant(
+  deviceFlow: boolean,
+): Pick<OidcSignRequest, 'grantType' | 'originGrantType'> {
+  const origin: OidcUserGrantType = deviceFlow ? DEVICE_CODE_GRANT : 'authorization_code';
+  const grant = Provider.ctx?.oidc?.params?.grant_type;
+  if (grant === 'refresh_token') {
+    return { grantType: 'refresh_token', originGrantType: origin };
+  }
+  if (grant === 'authorization_code' || grant === DEVICE_CODE_GRANT) {
+    return { grantType: grant };
+  }
+  return { grantType: origin };
 }
 
 /**
@@ -155,9 +180,7 @@ export class ApiSigningKey extends ExternalSigningKey {
       clientId,
       signingInput,
       ...(sessionId ? { sessionId } : {}),
-      ...(kind === 'client_credentials'
-        ? {}
-        : { grantType: context?.deviceFlow ? DEVICE_CODE_GRANT : 'authorization_code' }),
+      ...(kind === 'client_credentials' ? {} : tokenRequestGrant(Boolean(context?.deviceFlow))),
     });
     return Buffer.from(signature, 'base64url');
   }

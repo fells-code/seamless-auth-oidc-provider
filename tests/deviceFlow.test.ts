@@ -217,7 +217,10 @@ describe('device authorization grant', () => {
     for (const claim of ['acr', 'amr', 'auth_time']) {
       expect(refreshedIdToken).not.toHaveProperty(claim);
     }
-    expect(started.store.signed.at(-1)?.grantType).toBe(DEVICE_CODE_GRANT);
+    expect(started.store.signed.at(-1)).toMatchObject({
+      grantType: 'refresh_token',
+      originGrantType: DEVICE_CODE_GRANT,
+    });
 
     // The device code works once.
     expect((await poll(body.device_code)).json()).toMatchObject({ error: 'invalid_grant' });

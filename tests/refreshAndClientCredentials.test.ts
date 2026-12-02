@@ -91,6 +91,28 @@ describe('refresh token rotation', () => {
     expect(third.refresh_token).not.toBe(second.refresh_token);
   });
 
+  it('tells the API a refresh is a refresh, and which sign-in it continues', async () => {
+    const first = await signInWithOfflineAccess();
+    const signedAtSignIn = started.store.signed.length;
+    expect(started.store.signed.filter((entry) => entry.clientId === refreshing.client_id)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ grantType: 'authorization_code' })]),
+    );
+    for (const entry of started.store.signed) {
+      expect(entry).not.toHaveProperty('originGrantType');
+    }
+
+    await oidc.refreshTokenGrant(config, first.refresh_token!);
+
+    const refreshed = started.store.signed.slice(signedAtSignIn);
+    expect(refreshed.length).toBeGreaterThan(0);
+    for (const entry of refreshed) {
+      expect(entry).toMatchObject({
+        grantType: 'refresh_token',
+        originGrantType: 'authorization_code',
+      });
+    }
+  });
+
   it('ends the grant and the session when a used refresh token comes back', async () => {
     const first = await signInWithOfflineAccess();
     const second = await oidc.refreshTokenGrant(config, first.refresh_token!);

@@ -219,6 +219,16 @@ const TARGETS: Target[] = [
     ready: '#step-up-title',
     signedIn: true,
   },
+  {
+    name: 'step-up with a passkey added this sign-in',
+    path: '/interaction/stepup',
+    ready: '#step-up-title',
+    signedIn: true,
+    act: async (page) => {
+      await page.getByRole('button', { name: /use your passkey/i }).click();
+      await page.getByRole('button', { name: /sign in again/i }).waitFor();
+    },
+  },
   { name: 'expired sign-in request', path: '/interaction/gone', ready: '#notice-title' },
   { name: 'device code entry', path: '/provider/device_input', ready: '#device-title' },
   {
@@ -303,6 +313,9 @@ function startServer() {
   });
   app.post('/interaction/stepup/login', (_req, res) => {
     res.status(403).json({ error: 'step_up_required', methods: ['passkey', 'totp'] });
+  });
+  app.post('/auth/step-up/webauthn/start', (_req, res) => {
+    res.status(401).json({ error: 'step_up_unavailable' });
   });
   app.use(createHostedPagesRouter(options, render));
   // The adapter routes the bundled screens call. A page that needs a signed-in user marks its
@@ -495,6 +508,20 @@ describe.skipIf(!existsSync(join(UI_DIR, 'index.html')))('hosted pages meet WCAG
         }
       });
     }
+  });
+
+  describe('a step-up the session cannot pass', () => {
+    it('sends the user to sign in again', async () => {
+      hostedUi = undefined;
+      const stepUp = TARGETS.find((target) => target.name.startsWith('step-up with'))!;
+      const page = await openPage(stepUp, 'light');
+      try {
+        await page.getByRole('button', { name: /sign in again/i }).click();
+        await page.waitForURL((url) => url.pathname === '/login');
+      } finally {
+        await page.context().close();
+      }
+    });
   });
 
   // WCAG 2.1.1 and 2.4.7, which axe cannot see: every control is reached with Tab and shows
