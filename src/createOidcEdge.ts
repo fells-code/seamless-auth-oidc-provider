@@ -40,6 +40,24 @@ export const ADAPTER_COOKIE_NAMES = {
   preAuth: '__Host-seamless-pre-auth',
 } as const;
 
+/**
+ * Requests a minute from one client address, per instance, on the endpoints that answer a
+ * caller nobody has signed in yet. `0` turns one off.
+ */
+export interface EdgeRateLimits {
+  authorize: number;
+  deviceAuthorization: number;
+  pushedAuthorization: number;
+  token: number;
+}
+
+export const DEFAULT_RATE_LIMITS: EdgeRateLimits = {
+  authorize: 120,
+  deviceAuthorization: 30,
+  pushedAuthorization: 120,
+  token: 600,
+};
+
 export interface OidcEdgeOptions {
   /** The private Seamless Auth API, as this service reaches it. */
   apiUrl: string;
@@ -65,6 +83,8 @@ export interface OidcEdgeOptions {
    * refuses as unknown reloads them at once as well. `0` turns the timer off.
    */
   signingKeyRefreshMs?: number;
+  /** Overrides for `DEFAULT_RATE_LIMITS`. */
+  rateLimits?: { [K in keyof EdgeRateLimits]?: number | undefined };
   /** `false` keeps the adapter on its bundled route manifest. */
   fetchAdapterManifest?: boolean;
   /** The built hosted pages. Defaults to the copy this package ships in `dist/ui`. */
@@ -219,6 +239,22 @@ export async function createOidcEdge(options: OidcEdgeOptions): Promise<OidcEdge
     createRateLimiter({ limit: 600, windowMs: 60_000, key: () => 'all' }),
   ];
   router.post(`${issuerBase}/device`, ...userCodeLimiters);
+
+  // Each of these can store a record through the API for a caller that has proved nothing,
+  // and the API's ceilings on those writes are shared by every client, so no one address
+  // may reach them alone. The address is the one Express reads through `trust proxy`.
+  const perClientLimits: [string, keyof EdgeRateLimits][] = [
+    ['/authorize', 'authorize'],
+    ['/device/auth', 'deviceAuthorization'],
+    ['/request', 'pushedAuthorization'],
+    ['/token', 'token'],
+  ];
+  for (const [path, name] of perClientLimits) {
+    const limit = options.rateLimits?.[name] ?? DEFAULT_RATE_LIMITS[name];
+    if (limit > 0) {
+      router.all(`${issuerBase}${path}`, createRateLimiter({ limit, windowMs: 60_000 }));
+    }
+  }
 
   router.use(issuerUrl.pathname, provider.callback());
   router.use(jsonErrorHandler);

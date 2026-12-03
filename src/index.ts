@@ -9,8 +9,8 @@ export { ReplayDetectedError, UnsupportedModelError } from './adapter.js';
 export type { OidcApiClientOptions } from './apiClient.js';
 export { OidcApiClient, SERVICE_TOKEN_SUBJECT } from './apiClient.js';
 export { EdgeConfigCache } from './configCache.js';
-export type { OidcEdge, OidcEdgeOptions } from './createOidcEdge.js';
-export { ADAPTER_COOKIE_NAMES, createOidcEdge } from './createOidcEdge.js';
+export type { EdgeRateLimits, OidcEdge, OidcEdgeOptions } from './createOidcEdge.js';
+export { ADAPTER_COOKIE_NAMES, createOidcEdge, DEFAULT_RATE_LIMITS } from './createOidcEdge.js';
 export type { Env } from './env.js';
 export { EnvSchema, parseEnv } from './env.js';
 export {
