@@ -11,7 +11,7 @@ import express from 'express';
 import * as oidc from 'openid-client';
 import { afterEach } from 'vitest';
 
-import { createOidcEdge } from '../src/createOidcEdge.js';
+import { createOidcEdge, type OidcEdgeOptions } from '../src/createOidcEdge.js';
 import type { FakeBrowser } from './browser.js';
 import { edgeFetch, firstPartyCookie } from './browser.js';
 import {
@@ -64,7 +64,11 @@ afterEach(() => {
   servers.splice(0).forEach((server) => server.close());
 });
 
-export async function startEdge(config = EDGE_CONFIG) {
+export async function startEdge(
+  config = EDGE_CONFIG,
+  options: Partial<OidcEdgeOptions> = {},
+  appTrustProxy: boolean | number = true,
+) {
   const api = createFakeApi();
   const store = createFakeStore();
   api.on((request) =>
@@ -93,9 +97,10 @@ export async function startEdge(config = EDGE_CONFIG) {
     uiDir: UI_FIXTURE_DIR,
     trustProxy: true,
     fetch: api.fetch,
+    ...options,
   });
   const app = express();
-  app.set('trust proxy', true);
+  app.set('trust proxy', appTrustProxy);
   app.use(edge.router);
   const server = app.listen(0);
   servers.push(server);

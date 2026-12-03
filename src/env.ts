@@ -58,6 +58,8 @@ const trustProxy = z
     return entries;
   });
 
+const rateLimit = z.coerce.number().int().min(0).optional();
+
 export const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5314),
   SEAMLESS_API_URL: z.url(),
@@ -75,6 +77,10 @@ export const EnvSchema = z.object({
     )
     .pipe(z.array(z.string().min(SECRET_MIN_LENGTH)).min(1)),
   TRUST_PROXY: trustProxy,
+  RATE_LIMIT_AUTHORIZE: rateLimit,
+  RATE_LIMIT_DEVICE_AUTHORIZATION: rateLimit,
+  RATE_LIMIT_PUSHED_AUTHORIZATION: rateLimit,
+  RATE_LIMIT_TOKEN: rateLimit,
 });
 
 export type Env = z.infer<typeof EnvSchema>;

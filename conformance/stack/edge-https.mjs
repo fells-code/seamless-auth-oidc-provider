@@ -12,6 +12,12 @@ const edge = await createOidcEdge({
   serviceSecret: env.SEAMLESS_OIDC_SERVICE_TOKEN,
   cookieKeys: env.OIDC_COOKIE_KEYS,
   adapterCookieSecret: env.SEAMLESS_COOKIE_SECRET,
+  rateLimits: {
+    authorize: env.RATE_LIMIT_AUTHORIZE,
+    deviceAuthorization: env.RATE_LIMIT_DEVICE_AUTHORIZATION,
+    pushedAuthorization: env.RATE_LIMIT_PUSHED_AUTHORIZATION,
+    token: env.RATE_LIMIT_TOKEN,
+  },
 });
 
 const app = express();
