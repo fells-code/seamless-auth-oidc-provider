@@ -100,12 +100,13 @@ has the provider disabled or speaks a different version of the `/oidc/*` contrac
 | ----------------------------------- | ------------------------------------------------- |
 | `/.well-known/openid-configuration` | Discovery                                         |
 | `/authorize`, `/token`, `/userinfo` | Authorization code with PKCE, and userinfo        |
+| `/request`                          | Pushed authorization requests (RFC 9126)          |
 | `/jwks`                             | The provider's public keys, read from the API     |
-| `/auth/*`                           | This service's first-party adapter, for the pages |
+| `/auth/*`                           | The adapter routes the hosted pages call          |
 | `GET /interaction/:uid/details`     | What the current interaction needs, for the pages |
 | `POST /interaction/:uid/login`      | Finishes login, or answers `step_up_required`     |
 | `POST /interaction/:uid/consent`    | Grants what the client asked for                  |
-| `POST /interaction/:uid/abort`      | Returns `access_denied` to the client             |
+| `POST /interaction/:uid/abort`      | Returns `access_denied` and drops its grant       |
 | `/session/end`                      | RP-initiated logout, confirmed on a hosted page   |
 | `/device/auth`, `/device`           | Device authorization grant and its hosted page    |
 
@@ -302,6 +303,14 @@ one-time stand-in for that request. `client_secret_jwt` and HS\* algorithms are 
 The login and consent pages are a SPA in `ui/`, built on `@seamless-auth/react` and shipped
 in `dist/ui`. They sign users in through this service's own adapter routes (`/auth/*`), the
 same way any Seamless app does, then finish the OIDC interaction.
+
+Only the adapter routes these pages call are served (`HOSTED_AUTH_ROUTES` in
+`src/hostedAuthRoutes.ts`): sign-in, registration, one-time codes, magic links, social sign-in,
+step-up, authenticator apps, recovery codes and account recovery. Everything else answers
+`404`, including the adapter's `/admin/*`, `/internal/*` and admin `/system-config/*` routes,
+account management (`/sessions`, `/users/delete`, `/users/credentials`, `/organizations`,
+`/logout`), and any route the API's adapter manifest adds later. Serve those from your own
+backend's adapter, not from the issuer's origin.
 
 - **Methods.** Every method the API has enabled in `login_methods`, through the SDK's bundled
   screens. A recovery session goes to enrollment before it can finish a sign-in.

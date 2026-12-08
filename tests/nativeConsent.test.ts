@@ -109,6 +109,25 @@ describe('first-party native clients (RFC 8252 section 8.6)', () => {
     expect(automatic.status).toBe(403);
   });
 
+  it('removes the grant made for a confirmation the user declines', async () => {
+    signIn(browser);
+    const flow = await startAuthorization(config, desktop, { redirect_uri: LOOPBACK });
+    const uid = interactionUid(await follow(browser, flow.url.href));
+    const login = await browser.post(`/interaction/${uid}/login`);
+    const confirmUid = interactionUid(
+      await follow(browser, login.json<{ redirectTo: string }>().redirectTo),
+    );
+    const grants = () =>
+      [...started.store.records.values()].filter(
+        (r) => r.model === 'Grant' && r.payload.clientId === desktop.client_id,
+      );
+    expect(grants()).toHaveLength(1);
+
+    const abort = await browser.post(`/interaction/${confirmUid}/abort`);
+    expect(abort.status).toBe(200);
+    expect(grants()).toHaveLength(0);
+  });
+
   it('does not ask for a first-party web client', async () => {
     signIn(browser);
     const web = await relyingParty(started.base, firstParty);

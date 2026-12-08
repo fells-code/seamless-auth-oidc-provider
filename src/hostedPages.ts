@@ -178,7 +178,8 @@ export function renderIndex(
         ]
       : []),
   ].join('\n    ');
-  return template.replace(HEAD_PLACEHOLDER, head);
+  // A function, so `$&` and the like in reflected values are not read as patterns.
+  return template.replace(HEAD_PLACEHOLDER, () => head);
 }
 
 function pageHeaders(nonce: string, logoUrl?: string, formActions?: readonly string[]) {

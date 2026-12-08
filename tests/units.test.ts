@@ -11,6 +11,7 @@ import { OidcApiClient } from '../src/apiClient.js';
 import { EdgeConfigCache } from '../src/configCache.js';
 import { OidcProviderDisabledError } from '../src/errors.js';
 import { readFirstPartySession } from '../src/firstPartySession.js';
+import { HOSTED_AUTH_ROUTES, isHostedAuthRoute } from '../src/hostedAuthRoutes.js';
 import { buildProviderConfiguration, loadExistingGrant } from '../src/providerConfig.js';
 import { bindSession } from '../src/requestContext.js';
 import { ApiSigningKey } from '../src/signingKey.js';
@@ -128,5 +129,32 @@ describe('clientBasedCORS', () => {
     expect(cors(ctx('token'), 'https://app.example.com', rp('private_key_jwt'))).toBe(false);
     expect(cors(ctx('token'), 'https://evil.example.net', rp('none'))).toBe(false);
     expect(cors(ctx('token'), 'null', rp('none'))).toBe(false);
+  });
+});
+
+describe('isHostedAuthRoute', () => {
+  it('allows each listed route, in the spelling the browser client sends', () => {
+    for (const route of HOSTED_AUTH_ROUTES) {
+      const [method, path] = route.split(' ') as [string, string];
+      expect(isHostedAuthRoute(method, path.replace(':param', 'abc123')), route).toBe(true);
+    }
+    expect(isHostedAuthRoute('POST', '/webAuthn/login/start')).toBe(true);
+    expect(isHostedAuthRoute('GET', '/magic-link/verify/a%20b')).toBe(true);
+  });
+
+  it('refuses other methods, extra or empty segments, and parameters that escape', () => {
+    expect(isHostedAuthRoute('DELETE', '/users/me')).toBe(false);
+    expect(isHostedAuthRoute('HEAD', '/users/me')).toBe(false);
+    expect(isHostedAuthRoute('GET', '/users/me/permissions')).toBe(false);
+    expect(isHostedAuthRoute('GET', '/users//me')).toBe(false);
+    expect(isHostedAuthRoute('GET', '/users/me/')).toBe(false);
+    expect(isHostedAuthRoute('GET', '/')).toBe(false);
+    expect(isHostedAuthRoute('GET', '')).toBe(false);
+    expect(isHostedAuthRoute('GET', '/magic-link/verify')).toBe(false);
+    expect(isHostedAuthRoute('GET', '/magic-link/verify/..')).toBe(false);
+    expect(isHostedAuthRoute('GET', '/magic-link/verify/%2E')).toBe(false);
+    expect(isHostedAuthRoute('POST', '/oauth/a%2fb/start')).toBe(false);
+    expect(isHostedAuthRoute('POST', '/oauth/a%5Cb/start')).toBe(false);
+    expect(isHostedAuthRoute('POST', '/oauth/%E0%A4%A/start')).toBe(false);
   });
 });

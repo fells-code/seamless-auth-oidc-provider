@@ -344,4 +344,67 @@ describe('third-party clients', () => {
     const nextDetails = await browser.get(`/interaction/${interactionUid(next)}/details`);
     expect(nextDetails.json()).toMatchObject({ prompt: { name: 'consent' } });
   });
+
+  function grantsFor(store: Awaited<ReturnType<typeof startEdge>>['store'], clientId: string) {
+    return [...store.records.values()].filter(
+      (record) =>
+        record.model === 'Grant' &&
+        record.payload.clientId === clientId &&
+        record.expiresAt > Date.now(),
+    );
+  }
+
+  async function atConsent() {
+    const started = await startEdge({ ...EDGE_CONFIG, thirdPartyClientsEnabled: true });
+    const browser = new FakeBrowser(started.base);
+    const config = await relyingParty(started.base, thirdParty);
+    const { url } = await startAuthorization(config, thirdParty);
+    const uid = interactionUid(await follow(browser, url.href));
+    signIn(browser);
+    const login = await browser.post(`/interaction/${uid}/login`);
+    const consentPage = await follow(browser, login.json<{ redirectTo: string }>().redirectTo);
+    return { started, browser, consentUid: interactionUid(consentPage) };
+  }
+
+  it('keep the grant made at sign-in only as long as the consent page', async () => {
+    const { started, browser, consentUid } = await atConsent();
+    const [pending] = grantsFor(started.store, thirdParty.client_id);
+    expect(pending!.expiresAt - Date.now()).toBeLessThanOrEqual(600_000);
+
+    await browser.post(`/interaction/${consentUid}/consent`);
+    const [consented] = grantsFor(started.store, thirdParty.client_id);
+    expect(consented!.id).toBe(pending!.id);
+    expect(consented!.expiresAt - Date.now()).toBeGreaterThan(600_000);
+  });
+
+  it('remove the grant when the user declines consent', async () => {
+    const { started, browser, consentUid } = await atConsent();
+    expect(grantsFor(started.store, thirdParty.client_id)).toHaveLength(1);
+
+    const abort = await browser.post(`/interaction/${consentUid}/abort`);
+    const callback = await follow(browser, abort.json<{ redirectTo: string }>().redirectTo);
+    expect(callback.searchParams.get('error')).toBe('access_denied');
+    expect(grantsFor(started.store, thirdParty.client_id)).toHaveLength(0);
+  });
+});
+
+describe('a declined sign-in for a first-party web client', () => {
+  it('keeps the grant the client already holds', async () => {
+    const started = await startEdge();
+    const browser = new FakeBrowser(started.base);
+    const config = await relyingParty(started.base, firstParty);
+    signIn(browser);
+    const first = await startAuthorization(config, firstParty);
+    const uid = interactionUid(await follow(browser, first.url.href));
+    const login = await browser.post(`/interaction/${uid}/login`);
+    await follow(browser, login.json<{ redirectTo: string }>().redirectTo);
+    const held = [...started.store.records.values()].filter((r) => r.model === 'Grant');
+    expect(held).toHaveLength(1);
+
+    const again = await startAuthorization(config, firstParty, { prompt: 'login' });
+    const againUid = interactionUid(await follow(browser, again.url.href));
+    const abort = await browser.post(`/interaction/${againUid}/abort`);
+    expect(abort.status).toBe(200);
+    expect(started.store.records.has(`Grant/${held[0]!.id}`)).toBe(true);
+  });
 });

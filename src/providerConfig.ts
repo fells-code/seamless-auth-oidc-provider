@@ -38,7 +38,11 @@ import { createErrorPage } from './errorPage.js';
 import { OidcApiError } from './errors.js';
 import { readFirstPartySession } from './firstPartySession.js';
 import type { HostedPageRenderer } from './hostedPages.js';
-import { FIRST_PARTY_CLIENT_PROPERTY } from './interactions.js';
+import {
+  FIRST_PARTY_CLIENT_PROPERTY,
+  INTERACTION_TTL_SECONDS,
+  remembersGrant,
+} from './interactions.js';
 import { storeJwtAccessToken } from './jwtAccessTokens.js';
 import { createLogoutPages } from './logout.js';
 import { NONCE_REQUIRED_PROPERTY, PKCE_REQUIRED_PROPERTY, pkceRequired } from './pkce.js';
@@ -133,10 +137,9 @@ export async function loadExistingGrant(ctx: KoaContextWithOIDC) {
     return undefined;
   }
   const firstParty = client[FIRST_PARTY_CLIENT_PROPERTY] === true;
-  const remembersGrant = firstParty && client.applicationType !== 'native';
   const grantId =
     oidc.result?.consent?.grantId ??
-    (remembersGrant ? oidc.session?.grantIdFor(client.clientId) : undefined);
+    (remembersGrant(client) ? oidc.session?.grantIdFor(client.clientId) : undefined);
   const existing = grantId ? await oidc.provider.Grant.find(grantId) : undefined;
   if (!firstParty) {
     return existing;
@@ -380,6 +383,8 @@ export function buildProviderConfiguration(input: ProviderConfigurationInput): C
       end_session: '/session/end',
       code_verification: '/device',
       device_authorization: '/device/auth',
+      // createOidcEdge rate limits this path.
+      pushed_authorization_request: '/request',
     },
     formats: { customizers: { jwt: storeJwtAccessToken } },
     extraTokenClaims: accessTokenClaims,
@@ -390,7 +395,7 @@ export function buildProviderConfiguration(input: ProviderConfigurationInput): C
       RefreshToken: refreshTokenTtl,
       AuthorizationCode: 60,
       DeviceCode: DEVICE_CODE_TTL_SECONDS,
-      Interaction: 600,
+      Interaction: INTERACTION_TTL_SECONDS,
       // The API hides every record whose first-party session has ended, so these are
       // ceilings, and the session's own lifetime is what actually bounds them.
       Grant: grantTtl,
@@ -418,6 +423,14 @@ export function buildProviderConfiguration(input: ProviderConfigurationInput): C
     features: {
       devInteractions: { enabled: false },
       registration: { enabled: false },
+      // RFC 9126, optional for every client. A pushed request runs the same checks as
+      // /authorize (client authentication, PKCE, exact redirect URIs), and its request_uri is
+      // bound to the client and spent with the code it yields.
+      pushedAuthorizationRequests: {
+        enabled: true,
+        requirePushedAuthorizationRequests: false,
+        allowUnregisteredRedirectUris: false,
+      },
       // The API sends the logout tokens (see leaveBackchannelLogoutToApi).
       backchannelLogout: { enabled: true },
       externalSigningSupport: { enabled: true, ack: 'experimental-01' },

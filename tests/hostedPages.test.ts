@@ -16,6 +16,7 @@ import {
   contentSecurityPolicy,
   createHostedPagesRouter,
   inlineJson,
+  renderIndex,
 } from '../src/hostedPages.js';
 import { FakeBrowser, sendToEdge } from './browser.js';
 import {
@@ -26,7 +27,7 @@ import {
   SERVICE_SECRET,
   UI_FIXTURE_DIR,
 } from './fakeApi.js';
-import { firstParty, relyingParty, startAuthorization, startEdge } from './harness.js';
+import { firstParty, relyingParty, signIn, startAuthorization, startEdge } from './harness.js';
 
 const servers: { close: () => void }[] = [];
 
@@ -162,6 +163,20 @@ describe('inlineJson', () => {
   });
 });
 
+describe('renderIndex', () => {
+  it('puts reflected values in the page as written, never as replacement patterns', () => {
+    const template = '<head><!--seamless:head--></head><body>tail</body>';
+    const html = renderIndex(template, { appName: "$' $& $` $$" }, 'nonce', undefined, {
+      view: 'device_input',
+      userCode: "$'$&",
+    });
+    expect(html).toContain('{"appName":"$\' $\\u0026 $` $$"}');
+    expect(html).toContain('"userCode":"$\'$\\u0026"');
+    expect(html.match(/tail/g)).toHaveLength(1);
+    expect(html).not.toContain('<!--seamless:head-->');
+  });
+});
+
 describe('contentSecurityPolicy', () => {
   it('only lets styles with the nonce run inline', () => {
     expect(contentSecurityPolicy('n0nce')).toContain("style-src 'self' 'nonce-n0nce'");
@@ -193,15 +208,65 @@ describe('the adapter routes', () => {
   it('refuse a cross-site or sibling-subdomain state change', async () => {
     const { base } = await startEdge();
     const browser = new FakeBrowser(base);
-    const blocked = await browser.post('/auth/logout', {
+    const blocked = await browser.post('/auth/login', {
       origin: 'https://app.example.com',
       'sec-fetch-site': 'same-site',
     });
     expect(blocked.status).toBe(403);
     expect(blocked.json()).toEqual({ error: 'cross_origin_request_blocked' });
 
-    const allowed = await browser.post('/auth/logout');
+    const allowed = await browser.post('/auth/login');
     expect(allowed.status).not.toBe(403);
+  });
+
+  it('serve only the routes the hosted pages call', async () => {
+    const { base } = await startEdge();
+    const browser = new FakeBrowser(base);
+    signIn(browser);
+    const send = (method: string, path: string) =>
+      method === 'POST'
+        ? browser.post(path, { 'content-type': 'application/json' }, '{}')
+        : sendToEdge(base, path, {
+            method,
+            headers: {
+              cookie: [...browser.cookies].map(([n, v]) => `${n}=${v}`).join('; '),
+              origin: 'https://login.example.com',
+              'sec-fetch-site': 'same-origin',
+            },
+          });
+
+    const refused: [string, string][] = [
+      ['GET', '/auth/admin/users'],
+      ['GET', '/auth/Admin/Users'],
+      ['GET', '/auth//admin/users'],
+      ['GET', '/auth/admin/applications'],
+      ['POST', '/auth/admin/users'],
+      ['GET', '/auth/internal/metrics/dashboard'],
+      ['GET', '/auth/system-config/admin'],
+      ['GET', '/auth/system-config/roles'],
+      ['GET', '/auth/sessions'],
+      ['DELETE', '/auth/sessions'],
+      ['DELETE', '/auth/users/delete'],
+      ['GET', '/auth/organizations'],
+      ['POST', '/auth/totp/disable'],
+      ['GET', '/auth/users/me/'],
+      ['HEAD', '/auth/users/me'],
+      ['GET', '/auth/magic-link/verify/..'],
+      ['GET', '/auth/magic-link/verify/%2e%2e'],
+      ['POST', '/auth/oauth/a%2Fb/start'],
+    ];
+    for (const [method, path] of refused) {
+      const response = await send(method, path);
+      expect(response.status, `${method} ${path}`).toBe(404);
+      if (method !== 'HEAD') {
+        expect(response.json(), `${method} ${path}`).toEqual({ error: 'not_found' });
+      }
+    }
+
+    // A route the pages call reaches the adapter, which wants a session it can verify.
+    const me = await send('GET', '/auth/users/me');
+    expect(me.status).toBe(401);
+    expect(me.json()).toEqual({ error: 'unauthenticated' });
   });
 });
 
