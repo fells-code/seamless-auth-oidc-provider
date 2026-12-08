@@ -1,5 +1,22 @@
 # @seamless-auth/oidc-provider
 
+## 0.6.0
+
+### Minor Changes
+
+- 0a181a0: The issuer's origin now serves only the first-party adapter routes the hosted pages call under `/auth/*` (listed in `HOSTED_AUTH_ROUTES`).
+  
+  **Breaking:** every other adapter route answers `404` on the edge. That covers `/admin/*`, `/internal/*`, the admin `/system-config/*` routes, account management (`/sessions`, `/users/delete`, `/users/credentials`, `/users/me/permissions`, `/organizations`, `/logout`, `/logout/all`, `/totp/disable`, `/step-up/status`, `/recovery/requests`, `/registration/phone`) and any route the API's adapter manifest adds. Serve those from your own backend's adapter. Custom hosted pages (`uiDir`) that call any of them need the same change.
+
+### Patch Changes
+
+- 0a181a0: Edge hardening:
+  
+  - A declined consent removes the grant made for that authorization alone, and a grant made for a third-party or native client lasts only as long as the consent or confirmation page until the user agrees. Neither leaves the user counted as using the client.
+  - Pushed authorization requests (`/request`, RFC 9126) are configured explicitly rather than by library default, and are documented and tested: client authentication, PKCE and exact redirect URIs apply as at `/authorize`, and a `request_uri` is bound to its client and spent with its code.
+  - Hosted page rendering no longer reads `$` patterns in reflected values as replacement patterns.
+- 28dfb12: Publish to npm through trusted publishing (OIDC) with provenance, instead of a stored npm token.
+
 ## 0.5.1
 
 ### Patch Changes
