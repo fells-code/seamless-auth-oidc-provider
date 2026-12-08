@@ -31,4 +31,6 @@ When changesets are merged to `main`, the `Release` workflow opens or updates a 
 the version bump, `CHANGELOG.md` and the lockfile. Merging it publishes the npm package with
 provenance, creates the Git tag and GitHub Release, and publishes, scans and signs the image.
 
-The `NPM_TOKEN` repository secret needs publish access before the first release PR is merged.
+The package publishes through npm trusted publishing: the `Release` workflow's job authenticates
+to npm with a short-lived OIDC token, and no npm token is stored in the repository. The package's
+trusted publisher on npmjs.com must name this repository and the `release.yml` workflow.
