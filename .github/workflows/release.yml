@@ -14,12 +14,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  verify:
     if: github.repository == 'fells-code/seamless-auth-oidc-provider'
-    name: Version or publish
+    name: Verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # id-token is for npm trusted publishing (OIDC) and provenance; no npm token is used.
+    permissions:
+      contents: read
+    env:
+      HUSKY: 0
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+  # Any step of a job holding id-token can publish through trusted publishing, so this job
+  # runs no dependency install scripts, lint or tests: only the build and the publish.
+  release:
+    name: Version or publish
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
       pull-requests: write
@@ -43,26 +79,17 @@ jobs:
           cache: npm
           registry-url: https://registry.npmjs.org/
 
-      - name: Use an npm that supports trusted publishing
-        run: npm install -g npm@^11.5.1
+      - name: Check npm supports trusted publishing
+        run: |
+          required=11.5.1
+          current="$(npm --version)"
+          if [ "$(printf '%s\n' "$required" "$current" | sort -V | head -n 1)" != "$required" ]; then
+            echo "npm $current cannot publish through trusted publishing; $required or later is needed"
+            exit 1
+          fi
 
       - name: Install dependencies
-        run: npm ci
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Check formatting
-        run: npm run format:check
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Test
-        run: npm test
-
-      - name: Build
-        run: npm run build
+        run: npm ci --ignore-scripts
 
       - name: Version or publish package
         id: changesets
