@@ -18,6 +18,7 @@ import { retryOnClaimsMismatch } from './claimsMismatch.js';
 import { verifyClientSecrets } from './clientSecrets.js';
 import { EdgeConfigCache } from './configCache.js';
 import { deviceFlowMiddleware } from './deviceFlow.js';
+import { hostedAuthRoutesOnly } from './hostedAuthRoutes.js';
 import { createHostedPageRenderer, createHostedPagesRouter } from './hostedPages.js';
 import { createInteractionRouter } from './interactions.js';
 import { acceptJwtAccessTokens, createJwtAccessTokenLookup } from './jwtAccessTokens.js';
@@ -193,9 +194,12 @@ export async function createOidcEdge(options: OidcEdgeOptions): Promise<OidcEdge
 
   const sameOrigin = createSameOriginGuard(issuerUrl.origin);
 
+  // Only the routes the hosted pages call. The adapter's admin, internal and account
+  // management routes stay with the adopter's own backends.
   router.use(
     '/auth',
     sameOrigin,
+    hostedAuthRoutesOnly,
     createSeamlessAuthServer({
       authServerUrl: options.apiUrl,
       audience: options.apiIssuer ?? options.apiUrl,

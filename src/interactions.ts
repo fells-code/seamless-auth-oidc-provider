@@ -8,7 +8,7 @@ import type { OidcAuthContext } from '@seamless-auth/types';
 import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import type Provider from 'oidc-provider';
-import { errors, type InteractionResults } from 'oidc-provider';
+import { errors, type InteractionResults, type KoaContextWithOIDC } from 'oidc-provider';
 
 import type { OidcApiClient } from './apiClient.js';
 import { authRequirements, stepUpMethods, unmetRequirements } from './authRequirements.js';
@@ -19,6 +19,20 @@ import { bindSession, currentRequestContext } from './requestContext.js';
 import { grantLifetime } from './tokenLifetimes.js';
 
 export const FIRST_PARTY_CLIENT_PROPERTY = 'urn:seamless:first_party';
+
+/** How long a hosted sign-in or consent page has to finish. */
+export const INTERACTION_TTL_SECONDS = 600;
+
+type ProviderClient = NonNullable<KoaContextWithOIDC['oidc']['client']>;
+
+/**
+ * Whether one grant serves every authorization of the client. Any other client's grant belongs
+ * to the one authorization that made it, so an authorization that ends without consent leaves
+ * nothing behind.
+ */
+export function remembersGrant(client: ProviderClient): boolean {
+  return client[FIRST_PARTY_CLIENT_PROPERTY] === true && client.applicationType !== 'native';
+}
 
 export interface InteractionRouterOptions {
   provider: Provider;
@@ -147,6 +161,32 @@ export function createInteractionRouter(options: InteractionRouterOptions): Rout
     }
   }
 
+  /**
+   * A grant made for this authorization alone goes with it when the user declines, so the
+   * API no longer counts the client as one the user signed in to. A remembered grant may back
+   * tokens the client already holds, and stays.
+   */
+  async function dropUnconsentedGrant(interaction: Interaction) {
+    if (!interaction.grantId) {
+      return;
+    }
+    try {
+      const found = await clientFor(interaction);
+      if (remembersGrant(found)) {
+        return;
+      }
+      const grant = await provider.Grant.find(interaction.grantId);
+      if (
+        grant?.clientId === found.clientId &&
+        grant.accountId === interaction.session?.accountId
+      ) {
+        await grant.destroy();
+      }
+    } catch (error) {
+      console.error(`[oidc-provider] could not remove a declined grant: ${String(error)}`);
+    }
+  }
+
   router.get(
     '/interaction/:uid/details',
     handle(async (req, res) => {
@@ -202,10 +242,15 @@ export function createInteractionRouter(options: InteractionRouterOptions): Rout
       await bindToClient(session, found.clientId);
 
       // The API answers the auth context only for a session holding a grant for the client,
-      // so the grant is saved first. It starts empty: the consent step fills it.
+      // so the grant is saved first. It starts empty: the consent step fills it. A third-party
+      // client's grant outlives the consent page only once the user consents, so one left
+      // unanswered does not tie the user to the client.
       const grant = new provider.Grant({ accountId: session.userId, clientId: found.clientId });
+      const consentPending = found[FIRST_PARTY_CLIENT_PROPERTY] !== true;
       // Saved outside a provider request, where the ttl.Grant function cannot see the client.
-      Object.assign(grant, { expiresIn: grantLifetime(found) });
+      Object.assign(grant, {
+        expiresIn: consentPending ? INTERACTION_TTL_SECONDS : grantLifetime(found),
+      });
       const grantId = await grant.save();
       // A grant left behind would bind the session to the client without a sign-in, so only
       // a finished login keeps it, whatever else ends the request.
@@ -313,7 +358,14 @@ export function createInteractionRouter(options: InteractionRouterOptions): Rout
       for (const [indicator, scopes] of Object.entries(details.missingResourceScopes ?? {})) {
         grant.addResourceScope(indicator, scopes.join(' '));
       }
-      Object.assign(grant, { expiresIn: grantLifetime(found) });
+      // A grant made for this authorization alone is counted from the consent, replacing the
+      // short life it had while it waited. A remembered grant keeps its expiry.
+      Object.assign(
+        grant,
+        remembersGrant(found)
+          ? { expiresIn: grantLifetime(found) }
+          : { expiresIn: grantLifetime(found), exp: undefined },
+      );
       const grantId = await grant.save();
 
       const redirectTo = await provider.interactionResult(
@@ -329,7 +381,8 @@ export function createInteractionRouter(options: InteractionRouterOptions): Rout
   router.post(
     '/interaction/:uid/abort',
     handle(async (req, res) => {
-      await load(req, res);
+      const interaction = await load(req, res);
+      await dropUnconsentedGrant(interaction);
       const redirectTo = await provider.interactionResult(
         req,
         res,
