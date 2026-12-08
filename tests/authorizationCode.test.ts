@@ -388,6 +388,30 @@ describe('third-party clients', () => {
   });
 });
 
+describe('consent for a first-party web client', () => {
+  it('does not extend the grant the client already holds', async () => {
+    const started = await startEdge();
+    const browser = new FakeBrowser(started.base);
+    const config = await relyingParty(started.base, firstParty);
+    signIn(browser);
+    const first = await startAuthorization(config, firstParty);
+    const uid = interactionUid(await follow(browser, first.url.href));
+    const login = await browser.post(`/interaction/${uid}/login`);
+    await follow(browser, login.json<{ redirectTo: string }>().redirectTo);
+    const [held] = [...started.store.records.values()].filter((r) => r.model === 'Grant');
+    const expiresAt = held!.expiresAt;
+
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    const again = await startAuthorization(config, firstParty, { prompt: 'consent' });
+    const consentUid = interactionUid(await follow(browser, again.url.href));
+    const consent = await browser.post(`/interaction/${consentUid}/consent`);
+    expect(consent.status).toBe(200);
+    // The store counts from whole seconds left, so a kept expiry moves by under a second.
+    const after = started.store.records.get(`Grant/${held!.id}`)!.expiresAt;
+    expect(Math.abs(after - expiresAt)).toBeLessThan(1000);
+  });
+});
+
 describe('a declined sign-in for a first-party web client', () => {
   it('keeps the grant the client already holds', async () => {
     const started = await startEdge();

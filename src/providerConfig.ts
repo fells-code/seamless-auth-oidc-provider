@@ -148,7 +148,15 @@ export async function loadExistingGrant(ctx: KoaContextWithOIDC) {
   if (!existing && !accountId) {
     return undefined;
   }
-  const grant = existing ?? new oidc.provider.Grant({ accountId, clientId: client.clientId });
+  // A native client's new grant waits on the confirmation page, and lasts only as long as it
+  // until the user confirms (the consent route gives it its full lifetime).
+  const grant =
+    existing ??
+    new oidc.provider.Grant({
+      accountId,
+      clientId: client.clientId,
+      ...(remembersGrant(client) ? {} : { expiresIn: INTERACTION_TTL_SECONDS }),
+    });
   const granted = new Set(grant.getOIDCScope().split(' '));
   const scopes = [...oidc.requestParamOIDCScopes].filter((scope) => !granted.has(scope));
   const grantedClaims = new Set(grant.getOIDCClaims());

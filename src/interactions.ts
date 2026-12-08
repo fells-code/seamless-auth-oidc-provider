@@ -176,7 +176,10 @@ export function createInteractionRouter(options: InteractionRouterOptions): Rout
         return;
       }
       const grant = await provider.Grant.find(interaction.grantId);
-      if (grant?.clientId === found.clientId) {
+      if (
+        grant?.clientId === found.clientId &&
+        grant.accountId === interaction.session?.accountId
+      ) {
         await grant.destroy();
       }
     } catch (error) {
@@ -355,8 +358,14 @@ export function createInteractionRouter(options: InteractionRouterOptions): Rout
       for (const [indicator, scopes] of Object.entries(details.missingResourceScopes ?? {})) {
         grant.addResourceScope(indicator, scopes.join(' '));
       }
-      // Counted from the consent, replacing the short life the grant had while it waited.
-      Object.assign(grant, { expiresIn: grantLifetime(found), exp: undefined });
+      // A grant made for this authorization alone is counted from the consent, replacing the
+      // short life it had while it waited. A remembered grant keeps its expiry.
+      Object.assign(
+        grant,
+        remembersGrant(found)
+          ? { expiresIn: grantLifetime(found) }
+          : { expiresIn: grantLifetime(found), exp: undefined },
+      );
       const grantId = await grant.save();
 
       const redirectTo = await provider.interactionResult(

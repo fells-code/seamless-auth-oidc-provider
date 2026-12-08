@@ -128,6 +128,31 @@ describe('first-party native clients (RFC 8252 section 8.6)', () => {
     expect(grants()).toHaveLength(0);
   });
 
+  it('keeps the grant for an unanswered confirmation only as long as the page', async () => {
+    signIn(browser);
+    const flow = await startAuthorization(config, desktop, { redirect_uri: LOOPBACK });
+    const uid = interactionUid(await follow(browser, flow.url.href));
+    const login = await browser.post(`/interaction/${uid}/login`);
+    const confirmUid = interactionUid(
+      await follow(browser, login.json<{ redirectTo: string }>().redirectTo),
+    );
+    const grants = () =>
+      [...started.store.records.values()].filter(
+        (r) => r.model === 'Grant' && r.payload.clientId === desktop.client_id,
+      );
+    const [pending] = grants();
+    expect(pending!.expiresAt - Date.now()).toBeLessThanOrEqual(600_000);
+
+    await browser.post(
+      `/interaction/${confirmUid}/consent`,
+      { 'content-type': 'application/json' },
+      JSON.stringify({ confirmed: true }),
+    );
+    const [confirmed] = grants();
+    expect(confirmed!.id).toBe(pending!.id);
+    expect(confirmed!.expiresAt - Date.now()).toBeGreaterThan(600_000);
+  });
+
   it('does not ask for a first-party web client', async () => {
     signIn(browser);
     const web = await relyingParty(started.base, firstParty);
