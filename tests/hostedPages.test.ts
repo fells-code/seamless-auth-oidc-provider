@@ -7,7 +7,7 @@
 import type { AddressInfo } from 'node:net';
 
 import express from 'express';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { OidcApiClient } from '../src/apiClient.js';
 import { EdgeConfigCache } from '../src/configCache.js';
@@ -33,6 +33,7 @@ const servers: { close: () => void }[] = [];
 
 afterEach(() => {
   servers.splice(0).forEach((server) => server.close());
+  vi.unstubAllGlobals();
 });
 
 function nonceFrom(csp: string): string {
@@ -220,7 +221,15 @@ describe('the adapter routes', () => {
   });
 
   it('serve only the routes the hosted pages call', async () => {
-    const { base } = await startEdge();
+    const { api, base } = await startEdge();
+    // The adapter fetches the API through the global fetch, and an upstream it cannot reach is
+    // a 502 rather than a 401, so route its calls to the fake API.
+    vi.stubGlobal('fetch', api.fetch);
+    api.on(({ method, path }) =>
+      method === 'GET' && path === '/users/me'
+        ? json(401, { error: 'unauthenticated' })
+        : undefined,
+    );
     const browser = new FakeBrowser(base);
     signIn(browser);
     const send = (method: string, path: string) =>
@@ -267,6 +276,7 @@ describe('the adapter routes', () => {
     const me = await send('GET', '/auth/users/me');
     expect(me.status).toBe(401);
     expect(me.json()).toEqual({ error: 'unauthenticated' });
+    expect(api.requests.filter((request) => request.path === '/users/me')).toHaveLength(1);
   });
 });
 
